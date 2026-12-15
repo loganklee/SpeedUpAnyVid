@@ -5,6 +5,7 @@ A Chrome extension that lets you speed up any video on any website by holding do
 ## How It Works
 
 - **Hold spacebar** → video plays at 2x speed
+- A **2x indicator** appears on the video while it is sped up, including in fullscreen
 - **Release spacebar** → video returns to normal speed
 - Works on YouTube, Reddit, Twitter/X, Instagram, Vimeo, and any site with HTML5 video
 - Reaches videos inside shadow DOM, which several sites use for their player

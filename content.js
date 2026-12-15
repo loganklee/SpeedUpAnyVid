@@ -1,7 +1,11 @@
 (() => {
+  const FAST_RATE = 2;
+
   let activeVideo = null;
   let originalRate = 1;
   let isHolding = false;
+  let badge = null;
+  let badgeFrame = 0;
 
   function findAllVideos(root) {
     const videos = [];
@@ -76,6 +80,105 @@
     e.stopImmediatePropagation();
   }
 
+  // --- Speed indicator ---
+  // Built with DOM/CSSOM calls only (no innerHTML or <style>), so it also works
+  // on sites with a strict Content Security Policy or Trusted Types.
+  function createBadge() {
+    const el = document.createElement("div");
+    el.setAttribute("aria-hidden", "true");
+    el.style.cssText = `
+      all: initial;
+      position: fixed;
+      inset: 0 auto auto 0;
+      z-index: 2147483647;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      font: 500 15px/1 Roboto, Arial, sans-serif;
+      white-space: nowrap;
+      pointer-events: none;
+      user-select: none;
+    `;
+
+    const label = document.createElement("span");
+    label.textContent = `${FAST_RATE}x`;
+
+    const ns = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(ns, "svg");
+    icon.setAttribute("viewBox", "0 0 20 12");
+    icon.setAttribute("width", "20");
+    icon.setAttribute("height", "12");
+    const arrows = document.createElementNS(ns, "path");
+    arrows.setAttribute("d", "M0 0l10 6-10 6zM10 0l10 6-10 6z");
+    arrows.setAttribute("fill", "#fff");
+    icon.append(arrows);
+
+    el.append(label, icon);
+    return el;
+  }
+
+  // Keep the badge at the top center of the visible part of the video
+  function positionBadge() {
+    if (!badge || !activeVideo) return;
+    const rect = activeVideo.getBoundingClientRect();
+    const top = Math.max(0, rect.top);
+    const bottom = Math.min(window.innerHeight, rect.bottom);
+    const left = Math.max(0, rect.left);
+    const right = Math.min(window.innerWidth, rect.right);
+    const visible = bottom > top && right > left;
+
+    badge.style.visibility = visible ? "visible" : "hidden";
+    if (visible) {
+      const x = (left + right) / 2;
+      const y = top + Math.min(48, (bottom - top) * 0.08);
+      badge.style.transform = `translate(${x}px, ${y}px) translateX(-50%)`;
+    }
+    badgeFrame = requestAnimationFrame(positionBadge);
+  }
+
+  function showBadge() {
+    hideBadge();
+    badge = createBadge();
+    document.documentElement.append(badge);
+    // A popover renders in the top layer, so it stays visible in fullscreen
+    try {
+      badge.popover = "manual";
+      badge.showPopover();
+    } catch (e) {
+      badge.removeAttribute("popover");
+    }
+    positionBadge();
+  }
+
+  function hideBadge() {
+    cancelAnimationFrame(badgeFrame);
+    if (badge) badge.remove();
+    badge = null;
+  }
+
+  function stopHolding() {
+    isHolding = false;
+    if (activeVideo) {
+      activeVideo.playbackRate = originalRate;
+      activeVideo = null;
+    }
+    hideBadge();
+  }
+
+  // Keyup never arrives if focus leaves mid-hold (e.g. Alt+Tab), so end it here
+  window.addEventListener("blur", () => {
+    if (isHolding) stopHolding();
+  });
+
+  // Entering fullscreen mid-hold would cover the badge; put it back on top
+  document.addEventListener("fullscreenchange", () => {
+    if (isHolding) showBadge();
+  });
+
   // Primary handler: intercept spacebar at window level (capture phase)
   window.addEventListener(
     "keydown",
@@ -85,10 +188,13 @@
       const video = getTargetVideo();
       if (!video) return;
 
+      if (isHolding) stopHolding();
+
       isHolding = true;
       activeVideo = video;
       originalRate = video.playbackRate;
-      video.playbackRate = 2;
+      video.playbackRate = FAST_RATE;
+      showBadge();
 
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -101,11 +207,7 @@
     (e) => {
       if (!isSpace(e) || !isHolding) return;
 
-      isHolding = false;
-      if (activeVideo) {
-        activeVideo.playbackRate = originalRate;
-        activeVideo = null;
-      }
+      stopHolding();
 
       e.preventDefault();
       e.stopImmediatePropagation();
